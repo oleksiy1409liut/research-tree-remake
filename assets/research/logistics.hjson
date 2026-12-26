@@ -1,0 +1,7 @@
+name: basic-logistics
+title: Basic Logistics
+description: Conveyors and the pieces that steer them.
+icon: conveyor
+unlocks: ["conveyor", "router", "junction"]
+cost: ["copper/40"]
+time: 20
