@@ -26,6 +26,7 @@ public class ResearchState{
     private static final ObjectSet<UnlockableContent> unlockedCustom = new ObjectSet<>();
     private static boolean loaded, rulesDirty;
     private static float timer, syncTimer;
+    private static int levelsSeen = -1;
 
     public static class Progress{
         public float work;
@@ -45,10 +46,12 @@ public class ResearchState{
     public static void reset(){
         mode = Mode.off;
         loaded = false;
+        levelsSeen = -1;
         done.clear();
         unlockedCustom.clear();
         progress.clear();
         Enforcer.reset();
+        Boosts.reset();
     }
 
     public static void worldLoaded(){
@@ -67,6 +70,15 @@ public class ResearchState{
             state.rules.tags.put(modeTag, mode.name());
             if(!state.rules.tags.containsKey(multTag) || state.isCampaign()){
                 state.rules.tags.put(multTag, "" + Core.settings.getInt(state.isCampaign() ? "rlabs-cost-campaign" : "rlabs-cost-custom", state.isCampaign() ? 50 : 25));
+            }
+            if(mode == Mode.campaign){
+                for(Research r : Researches.all){
+                    if(Core.settings.getBool("rlabs-done-" + r.id, false)) state.rules.tags.put(flagTag + r.id, "1");
+                    else state.rules.tags.remove(flagTag + r.id);
+                    int level = Core.settings.getInt(levelTag + r.id, 0);
+                    if(level > 0) state.rules.tags.put(levelTag + r.id, "" + level);
+                    else state.rules.tags.remove(levelTag + r.id);
+                }
             }
             rulesDirty = true;
         }
@@ -94,6 +106,7 @@ public class ResearchState{
 
     public static void update(){
         if(!loaded || !state.isGame()) return;
+        Boosts.update();
         timer += Time.delta;
         syncTimer += Time.delta;
         if(timer >= 15f){
@@ -103,7 +116,11 @@ public class ResearchState{
                 int before = done.size;
                 Mode old = mode;
                 readRules();
-                if(old == Mode.custom && done.size > before) toast(Core.bundle.get("rlabs.finished.generic"));
+                int levelsNow = 0;
+                for(Research r : Researches.all) if(r.repeatable) levelsNow += level(r);
+                boolean levelUp = levelsSeen >= 0 && levelsNow > levelsSeen;
+                levelsSeen = levelsNow;
+                if(old == Mode.custom && (done.size > before || levelUp)) toast(Core.bundle.get("rlabs.finished.generic"));
                 progress.clear();
             }else{
                 Enforcer.apply();
@@ -123,17 +140,44 @@ public class ResearchState{
         return c.unlockedHost();
     }
 
+    static final String flagTag = "rlabs-flag-";
+
+    /** For researches that unlock nothing or also boost: whether the labs themselves finished it. */
+    public static boolean flag(Research r){
+        if(mode == Mode.custom) return done.contains(r.id);
+        if(!state.isMenu() && !isHost()) return state.rules.tags.containsKey(flagTag + r.id);
+        return Core.settings.getBool("rlabs-done-" + r.id, false);
+    }
+
+    static final String levelTag = "rlabs-lvl-";
+
+    /** How many times a repeatable research has been finished. */
+    public static int level(Research r){
+        if(mode == Mode.custom || (!state.isMenu() && !isHost())){
+            return Strings.parseInt(state.rules.tags.get(levelTag + r.id, "0"), 0);
+        }
+        return Core.settings.getInt(levelTag + r.id, 0);
+    }
+
+    /** Good enough for researches that require this one: repeatable ones count after the first level. */
+    public static boolean satisfied(Research r){
+        return r.repeatable ? level(r) > 0 : done(r);
+    }
+
+    /** Nothing left to research here. */
     public static boolean done(Research r){
+        if(r.repeatable) return r.levels > 0 && level(r) >= r.levels;
+        if(r.boosts.any()) return flag(r);
         if(mode == Mode.custom){
             return done.contains(r.id) || !r.unlocks.contains(c -> !unlocked(c));
         }
-        if(r.unlocks.isEmpty()) return Core.settings.getBool("rlabs-done-" + r.id, false);
+        if(r.unlocks.isEmpty()) return flag(r);
         return !r.unlocks.contains(c -> !unlocked(c));
     }
 
     public static boolean parentsDone(Research r){
         //custom games have no sectors, so look straight through sector researches
-        return !r.parents.contains(p -> mode == Mode.custom && sectorOnly(p) ? !parentsDone(p) : !done(p));
+        return !r.parents.contains(p -> mode == Mode.custom && sectorOnly(p) ? !parentsDone(p) : !satisfied(p));
     }
 
     public static boolean sectorOnly(Research r){
@@ -165,12 +209,16 @@ public class ResearchState{
         return percent / 100f;
     }
 
-    public static int cost(ItemStack stack){
-        return Math.max(1, Math.round(stack.amount * multiplier()));
+    static double levelScale(Research r){
+        return r.repeatable ? Math.pow(r.costScale, level(r)) : 1.0;
+    }
+
+    public static int cost(Research r, ItemStack stack){
+        return (int)Math.max(1, Math.min(1_000_000_000L, Math.round(stack.amount * multiplier() * levelScale(r))));
     }
 
     public static float time(Research r){
-        return Math.max(1f, r.time * multiplier());
+        return (float)Math.max(1.0, Math.min(1.0e9, r.time * multiplier() * levelScale(r)));
     }
 
     public static Progress progress(Research r){
@@ -217,14 +265,19 @@ public class ResearchState{
         Progress p = progress(r);
         float need = 0f, have = 0f;
         for(ItemStack s : r.cost){
-            need += cost(s);
-            have += Math.min(cost(s), p.paid.get(s.item));
+            need += cost(r, s);
+            have += Math.min(cost(r, s), p.paid.get(s.item));
         }
         return need <= 0f ? 1f : have / need;
     }
 
     public static void complete(Research r){
         if(!isHost() || done(r)) return;
+        int next = level(r) + 1;
+        if(r.repeatable){
+            state.rules.tags.put(levelTag + r.id, "" + next);
+            if(mode == Mode.campaign) Core.settings.put(levelTag + r.id, next);
+        }
         if(mode == Mode.custom){
             done.add(r.id);
             unlockedCustom.addAll(r.unlocks);
@@ -236,14 +289,17 @@ public class ResearchState{
                 if(Researches.recipes.containsKey(c)) c.quietUnlock();
                 else c.unlock();
             }
-            if(r.unlocks.isEmpty()) Core.settings.put("rlabs-done-" + r.id, true);
+            if(!r.repeatable && (r.unlocks.isEmpty() || r.boosts.any())){
+                Core.settings.put("rlabs-done-" + r.id, true);
+                state.rules.tags.put(flagTag + r.id, "1");
+            }
         }
         state.rules.tags.remove(progressTag + r.id);
         Core.settings.remove(progressTag + r.id);
         progress.remove(r.id);
         rulesDirty = true;
         syncTimer = 60f;
-        toast(Core.bundle.format("rlabs.finished", r.title));
+        toast(Core.bundle.format("rlabs.finished", r.repeatable ? r.title + " " + next : r.title));
     }
 
     static void toast(String text){

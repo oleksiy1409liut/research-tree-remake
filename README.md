@@ -1,8 +1,12 @@
-# Research Labs (Mindustry v159)
+# Research Labs (Mindustry v160)
 
-Put `ResearchLabs.jar` in your mods folder. Build a **Research Lab** (Beryllium Lab on Erekir),
+Version 1.3. Download [`releases/ResearchLabs-1.3.jar`](releases/ResearchLabs-1.3.jar) and put it in your mods folder
+(desktop only). To build it yourself: `./build.sh /path/to/Mindustry.jar`.
+
+Build a **Research Lab** (Beryllium Lab on Erekir),
 tap it, press the tree button, pick a research, press **Research here**.
-Labs take items from conveyors and from the core. Several labs on one research work faster.
+Labs take items from conveyors and from the core. All item types are used up side by side, and a
+missing type stalls the research. Every lab on the same research adds its speed, so the timer drops.
 The refresh button on a lab makes it pick the cheapest available research by itself.
 
 ## Custom games
@@ -31,6 +35,23 @@ Files in `research/` of any mod (one object, or an array):
     cost: ["copper/300", "lead/200"]   # optional
     time: 60                 # seconds at lab speed 1, optional
     tier: 1                  # minimum lab tier
+    itemTime: 0.5            # lab seconds per item, used when "time" is not set (default 0.2)
+
+A cost can set its own seconds per item: `"silicon/75/1"`. `time` overrides both.
+Inside `{ }` or `[ ]`, put text containing a comma in quotes.
+
+## Boosts
+    name: fast-drills
+    title: Fast Drills
+    boosts: [
+      {type: "drillSpeed", amount: 0.25}
+      {type: "drillOutput", amount: 1, blocks: ["mechanical-drill"]}
+    ]
+    cost: ["copper/200", "lead/100"]
+
+Types: `drillSpeed`, `drillOutput` (extra items per cycle), `craftSpeed` (factories, including
+MultiCrafter), `unitSpeed`, `labSpeed`. Speed amounts are fractions (0.25 = +25%). `blocks` is
+optional; without it the boost applies to every building of that kind. Boosts add up.
 
 Content not listed in any JSON research gets its own automatic research following the vanilla tree.
 Cost and time are multiplied by the cost setting (25% custom, 50% campaign by default).
@@ -39,8 +60,23 @@ Cost and time are multiplied by the cost setting (25% custom, 50% campaign by de
 A normal block file in `content/blocks/` with `type: ResearchLab`.
 Extra fields: `tier`, `speed`, `itemRate`, `useCore`, `trees` (limits which tabs it can research:
 buildings, units, items, recipes, bundles, sectors, or your own).
-Add `dependencies: ["research-labs"]` to your mod.hjson. See the example mod.
+Add `dependencies: ["research-labs"]` to your mod.hjson. 
+
+## Repeatable researches
+Add `infinite: true` to research something again and again. Boosts add up with every level.
+
+    infinite: true
+    levels: 10        # optional limit; leave out (or 0) for no limit
+    costScale: 1.5    # cost and time multiplier per level, default 1.5 (1 = same price every time)
+
+Setting `levels` or `costScale` alone also makes a research repeatable. Researches that require a
+repeatable one only need its first level. A lab keeps going to the next level by itself.
 
 ## MultiCrafter
-Recipes of JojoFR1's MultiCrafter get their own researches. Tested with MultiCrafter 1.5.2
-(1.5.3 and later need a newer game build than 159).
+Recipes of JojoFR1's MultiCrafter get their own researches. MultiCrafter is optional.
+
+## Changes since 1.1
+- Research boosts: drill speed, items per drill cycle, factory speed, unit build speed, lab speed.
+- Repeatable researches with an optional level limit and a cost multiplier.
+- All cost items are consumed side by side; the timer counts seconds per item and drops with more labs.
+- Three built-in boost researches.

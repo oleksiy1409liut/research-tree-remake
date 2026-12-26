@@ -18,6 +18,25 @@ import static mindustry.Vars.*;
 /** A building that performs research. JSON type: ResearchLab */
 public class LabBlock extends Block{
     public static final String auto = "*auto";
+    /** Combined work per second of every lab busy with a research, and how many there are. */
+    public static float[] labsOn(Research r){
+        float[] out = {0f, 0f};
+        Groups.build.each(b -> {
+            if(b instanceof LabBuild lab && lab.team == state.rules.defaultTeam && lab.warmup > 0.05f && lab.current() == r){
+                out[0] += lab.rate();
+                out[1]++;
+            }
+        });
+        return out;
+    }
+
+    public static String timeText(Research r){
+        float left = Math.max(0f, ResearchState.time(r) - ResearchState.progress(r).work);
+        float[] labs = labsOn(r);
+        if(labs[0] <= 0f) return Core.bundle.get("rlabs.waiting");
+        return Core.bundle.format("rlabs.left", Mathf.ceil(left / labs[0]), (int)labs[1]);
+    }
+
     static final Stat tierStat = new Stat("rlabs-tier");
 
     /** Highest research tier this lab can do. */
@@ -64,7 +83,7 @@ public class LabBlock extends Block{
         addBar("research", (LabBuild build) -> new Bar(
             () -> {
                 Research r = build.current();
-                return r == null ? Core.bundle.get("rlabs.idle") : r.title + " " + (int)(ResearchState.fraction(r) * 100) + "%";
+                return r == null ? Core.bundle.get("rlabs.idle") : (int)(ResearchState.fraction(r) * 100) + "% " + (r.repeatable ? "Lv " + (ResearchState.level(r) + 1) + ", " : "") + build.barText(r);
             },
             () -> Pal.accent,
             () -> {
@@ -77,7 +96,18 @@ public class LabBlock extends Block{
         /** Research id, "" for nothing, or auto. */
         public String selected = "";
         private String autoPick = "";
-        private float itemCredit, warmup, scan;
+        private float warmup, scan, textAge = 100f;
+        private String text = "";
+
+        String barText(Research r){
+            //counting the labs means going through every building, so not every frame
+            textAge += Time.delta;
+            if(textAge >= 20f){
+                textAge = 0f;
+                text = timeText(r);
+            }
+            return text;
+        }
 
         public @Nullable Research current(){
             return Researches.byId.get(selected.equals(auto) ? autoPick : selected);
@@ -93,11 +123,11 @@ public class LabBlock extends Block{
             float score = Float.MAX_VALUE;
             for(Research r : Researches.all){
                 if(!usable(r)) continue;
-                float s = r.time;
+                float s = ResearchState.time(r);
                 boolean affordable = true;
                 for(ItemStack stack : r.cost){
-                    s += ResearchState.cost(stack);
-                    int missing = ResearchState.cost(stack) - ResearchState.progress(r).paid.get(stack.item);
+                    s += ResearchState.cost(r, stack);
+                    int missing = ResearchState.cost(r, stack) - ResearchState.progress(r).paid.get(stack.item);
                     if(missing > 0 && items.get(stack.item) <= 0 && (core() == null || core().items.get(stack.item) <= 0)) affordable = false;
                 }
                 if(affordable && s < score){
@@ -127,44 +157,51 @@ public class LabBlock extends Block{
             warmup = Mathf.approachDelta(warmup, working ? 1f : 0f, 0.05f);
         }
 
+        /** Work per second this lab adds right now. */
+        float rate(){
+            return speed * (1f + Boosts.amount("labSpeed", block)) * efficiency * timeScale;
+        }
+
+        /**
+         * All item types are used up side by side, in proportion to the progress made.
+         * A missing type stalls the research, and every lab on it adds its own speed.
+         */
         boolean research(Research r){
             ResearchState.Progress p = ResearchState.progress(r);
-            boolean changed = false;
+            float total = ResearchState.time(r);
+            float target = Math.min(total, p.work + speed * (1f + Boosts.amount("labSpeed", block)) * edelta() / 60f);
 
-            itemCredit = Math.min(itemCredit + itemRate * edelta() / 60f, Math.max(1f, itemRate));
             for(ItemStack stack : r.cost){
-                int missing = ResearchState.cost(stack) - p.paid.get(stack.item);
-                int budget = Math.min(missing, (int)itemCredit);
-                if(budget <= 0) continue;
-                int own = Math.min(budget, items.get(stack.item));
+                int need = ResearchState.cost(r, stack), paid = p.paid.get(stack.item);
+                int have = paid + items.get(stack.item) + (useCore && core() != null ? core().items.get(stack.item) : 0);
+                if(have < need) target = Math.min(target, total * have / need);
+            }
+            boolean finish = p.work >= total - 0.001f && ResearchState.paidFraction(r) >= 1f;
+            if(target <= p.work && !finish) return false;
+
+            for(ItemStack stack : r.cost){
+                int need = ResearchState.cost(r, stack), paid = p.paid.get(stack.item);
+                int wanted = Math.min(need, Mathf.ceil(need * (target / total) - 0.001f)) - paid;
+                if(wanted <= 0) continue;
+                int own = Math.min(wanted, items.get(stack.item));
                 if(own > 0) items.remove(stack.item, own);
                 int fromCore = 0;
-                if(useCore && core() != null && own < budget){
-                    fromCore = Math.min(budget - own, core().items.get(stack.item));
+                if(useCore && core() != null && own < wanted){
+                    fromCore = Math.min(wanted - own, core().items.get(stack.item));
                     if(fromCore > 0) core().items.remove(stack.item, fromCore);
                 }
-                int moved = own + fromCore;
-                if(moved > 0){
-                    p.paid.increment(stack.item, 0, moved);
-                    itemCredit -= moved;
-                    changed = true;
-                }
+                p.paid.increment(stack.item, 0, own + fromCore);
             }
+            p.work = Math.max(p.work, target);
+            ResearchState.save(r);
 
-            float total = ResearchState.time(r);
-            float limit = total * ResearchState.paidFraction(r);
-            if(p.work < limit){
-                p.work = Math.min(limit, p.work + speed * edelta() / 60f);
-                changed = true;
-            }
-
-            if(changed) ResearchState.save(r);
             if(p.work >= total - 0.001f && ResearchState.paidFraction(r) >= 1f){
                 ResearchState.complete(r);
-                if(!selected.equals(auto)) configureAny("");
+                //a repeatable research carries straight on with its next level
+                if(!selected.equals(auto) && ResearchState.done(r)) configureAny("");
                 return false;
             }
-            return changed;
+            return true;
         }
 
         @Override
@@ -178,7 +215,7 @@ public class LabBlock extends Block{
             Research r = current();
             if(r == null || ResearchState.done(r) || items.get(item) >= itemCapacity) return false;
             for(ItemStack stack : r.cost){
-                if(stack.item == item) return items.get(item) < ResearchState.cost(stack) - ResearchState.progress(r).paid.get(item);
+                if(stack.item == item) return items.get(item) < ResearchState.cost(r, stack) - ResearchState.progress(r).paid.get(item);
             }
             return false;
         }

@@ -97,23 +97,44 @@ public class Researches{
             if(c == null) error(r.id + ": unknown content '" + ref + "'");
             else if(!c.alwaysUnlocked) r.unlocks.addUnique(c);
         }
-        if(!json.has("unlocks")) error(r.id + ": has no 'unlocks' list");
+        r.repeatable = json.getBool("infinite", json.has("levels") || json.has("costScale"));
+        r.levels = json.getInt("levels", 0);
+        r.costScale = json.has("costScale") ? json.get("costScale").asFloat() : 1.5f;
+        if(r.costScale <= 0f){
+            error(r.id + ": costScale must be above 0");
+            r.costScale = 1f;
+        }
+        if(json.has("boosts")) readBoosts(r, mod, json.get("boosts"));
+        if(!json.has("unlocks") && !json.has("boosts")) error(r.id + ": needs an 'unlocks' or 'boosts' list");
+        if(!json.has("tree") && r.unlocks.isEmpty() && r.boosts.any()) r.tree = "boosts";
 
         r.parentRefs.addAll(strings(json, json.has("parent") ? "parent" : "parents"));
 
         if(json.has("cost")){
             Seq<ItemStack> stacks = new Seq<>();
+            Seq<Float> each = new Seq<>();
             for(String entry : strings(json, "cost")){
                 String[] split = entry.split("/");
                 UnlockableContent c = find("item:" + split[0].trim(), mod);
-                if(c instanceof Item item && split.length == 2) stacks.add(new ItemStack(item, Strings.parseInt(split[1].trim(), 1)));
-                else error(r.id + ": bad cost '" + entry + "', expected item/amount");
+                if(c instanceof Item item && (split.length == 2 || split.length == 3)){
+                    stacks.add(new ItemStack(item, Strings.parseInt(split[1].trim(), 1)));
+                    each.add(split.length == 3 ? Strings.parseFloat(split[2].trim(), -1f) : -1f);
+                }else error(r.id + ": bad cost '" + entry + "', expected item/amount or item/amount/seconds");
             }
             r.cost = stacks.toArray(ItemStack.class);
+            float itemTime = json.has("itemTime") ? json.get("itemTime").asFloat() : secondsPerItem;
+            if(json.has("itemTime") || each.contains(f -> f >= 0f)){
+                float sum = 0f;
+                for(int i = 0; i < r.cost.length; i++) sum += r.cost[i].amount * (each.get(i) >= 0f ? each.get(i) : itemTime);
+                r.time = sum;
+            }else{
+                r.time = defaultTime(r.cost);
+            }
         }else{
             r.cost = defaultCost(r.unlocks);
+            r.time = json.has("itemTime") ? json.get("itemTime").asFloat() * total(r.cost) : defaultTime(r.cost);
         }
-        r.time = json.has("time") ? json.get("time").asFloat() : defaultTime(r.cost);
+        if(json.has("time")) r.time = json.get("time").asFloat();
 
         for(UnlockableContent c : r.unlocks){
             if(c.techNode != null) r.objectives.addAll(c.techNode.objectives);
@@ -202,9 +223,38 @@ public class Researches{
     }
 
     static float defaultTime(ItemStack[] cost){
-        float total = 0f;
+        float total = total(cost);
+        return total <= 0 ? 20f : total * secondsPerItem;
+    }
+
+    /** Lab seconds one item takes to turn into research. */
+    public static final float secondsPerItem = 0.2f;
+
+    public static int total(ItemStack[] cost){
+        int total = 0;
         for(ItemStack s : cost) total += s.amount;
-        return total <= 0 ? 20f : Math.min(600f, 10f + (float)Math.sqrt(total) * 2f);
+        return total;
+    }
+
+    static final Seq<String> boostTypes = Seq.with("drillSpeed", "drillOutput", "craftSpeed", "unitSpeed", "labSpeed");
+
+    static void readBoosts(Research r, String mod, Jval list){
+        for(Jval json : list.isArray() ? list.asArray() : Seq.with(list)){
+            Research.Boost boost = new Research.Boost();
+            boost.type = json.getString("type", "");
+            boost.amount = json.has("amount") ? json.get("amount").asFloat() : 0f;
+            if(!boostTypes.contains(boost.type) || boost.amount <= 0f){
+                error(r.id + ": bad boost, type must be one of " + boostTypes + " with a positive amount");
+                continue;
+            }
+            for(String ref : strings(json, "blocks")){
+                if(find("block:" + ref, mod) instanceof Block b) boost.blocks.add(b);
+                else error(r.id + ": unknown block '" + ref + "' in boost");
+            }
+            //a boost that named blocks must not turn into "all blocks" because of a typo
+            if(json.has("blocks") && boost.blocks.isEmpty()) continue;
+            r.boosts.add(boost);
+        }
     }
 
     /** Whether a content gets its own automatic research when no JSON research unlocks it. */
@@ -311,6 +361,10 @@ public class Researches{
             if(c != null) return new TextureRegionDrawable(iconOf(c));
             if(Core.atlas.has(r.iconName)) return new TextureRegionDrawable(Core.atlas.find(r.iconName));
             if(Icon.icons.containsKey(r.iconName)) return Icon.icons.get(r.iconName);
+        }
+        if(r.unlocks.isEmpty() && r.boosts.any()){
+            var blocks = r.boosts.first().blocks;
+            return blocks.isEmpty() ? Icon.up : new TextureRegionDrawable(iconOf(blocks.iterator().next()));
         }
         return r.unlocks.isEmpty() ? Icon.tree : new TextureRegionDrawable(iconOf(r.unlocks.first()));
     }

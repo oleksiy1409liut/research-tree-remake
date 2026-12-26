@@ -3,6 +3,7 @@ package researchlabs;
 import arc.*;
 import arc.graphics.*;
 import arc.graphics.g2d.*;
+import arc.math.*;
 import arc.scene.*;
 import arc.scene.ui.*;
 import arc.scene.ui.layout.*;
@@ -88,7 +89,7 @@ public class ResearchUI{
     }
 
     Seq<String> trees(){
-        Seq<String> out = Seq.with("buildings", "units", "items", "recipes", "bundles", "sectors");
+        Seq<String> out = Seq.with("buildings", "units", "items", "recipes", "bundles", "boosts", "sectors");
         for(Research r : Researches.all) out.addUnique(r.tree);
         out.removeAll(t -> !Researches.all.contains(r -> r.tree.equals(t)));
         if(!state.isMenu() && !state.isCampaign()) out.remove("sectors");
@@ -125,7 +126,7 @@ public class ResearchUI{
         }).growX().row();
         if(!Researches.errors.isEmpty()){
             top.button(Core.bundle.format("rlabs.errors", Researches.errors.size), Styles.flatt,
-                () -> Vars_ui().showText("@error", Researches.errors.toString("\n"))).height(40f).growX().row();
+                () -> Vars_ui().showText("@rlabs.errortitle", Researches.errors.toString("\n"))).height(40f).growX().row();
         }
         String hint = lab != null ? "rlabs.hint.lab" : state.isMenu() ? "rlabs.hint.menu"
             : ResearchState.mode() == ResearchState.Mode.off ? "rlabs.hint.off" : "rlabs.hint.view";
@@ -135,8 +136,16 @@ public class ResearchUI{
     }
 
     /** Researched state that also works from the main menu. */
+    boolean satisfied(Research r){
+        return r.repeatable ? ResearchState.level(r) > 0 : done(r);
+    }
+
     boolean done(Research r){
-        if(state.isMenu()) return r.unlocks.any() && !r.unlocks.contains(c -> !c.unlocked());
+        if(state.isMenu()){
+            if(r.repeatable) return r.levels > 0 && ResearchState.level(r) >= r.levels;
+            if(r.boosts.any() || r.unlocks.isEmpty()) return Core.settings.getBool("rlabs-done-" + r.id, false);
+            return !r.unlocks.contains(c -> !c.unlocked());
+        }
         return ResearchState.done(r);
     }
 
@@ -191,7 +200,7 @@ public class ResearchUI{
                         float x1 = x + Scl.scl(a[0] * stepX + gapX + size), y1 = y + Scl.scl(treeHeight - a[1] * stepY - gapY - size / 2f);
                         float x2 = x + Scl.scl(b[0] * stepX + gapX), y2 = y + Scl.scl(treeHeight - b[1] * stepY - gapY - size / 2f);
                         float mid = x2 - Scl.scl(gapX / 2f);
-                        Draw.color(done(child) ? Pal.accent : Pal.darkishGray, parentAlpha);
+                        Draw.color(satisfied(child) ? Pal.accent : Pal.darkishGray, parentAlpha);
                         Lines.line(x1, y1, mid, y1);
                         Lines.line(mid, y1, mid, y2);
                         Lines.line(mid, y2, x2, y2);
@@ -209,11 +218,20 @@ public class ResearchUI{
             button.clicked(() -> info(r));
             button.update(() -> {
                 boolean finished = done(r);
-                boolean open = !finished && (state.isMenu() ? !r.parents.contains(o -> !done(o)) : ResearchState.available(r));
+                boolean open = !finished && (state.isMenu() ? !r.parents.contains(o -> !satisfied(o)) : ResearchState.available(r));
                 button.setColor(finished ? Color.green : open ? Pal.accent : Color.lightGray);
                 button.getImage().setColor(finished || open ? Color.white : Color.lightGray);
             });
             button.addListener(new Tooltip(t -> t.background(Styles.black6).margin(6f).add(r.title)));
+            if(r.repeatable){
+                Label level = new Label("");
+                level.setFontScale(0.8f * zoom);
+                level.touchable = arc.scene.event.Touchable.disabled;
+                level.setAlignment(Align.bottomRight);
+                level.update(() -> level.setText("" + ResearchState.level(r)));
+                button.addChild(level);
+                level.setBounds(0f, Scl.scl(4f * zoom), Scl.scl(size - 6f * zoom), Scl.scl(20f * zoom));
+            }
             group.addChild(button);
             button.setBounds(Scl.scl(p[0] * stepX + gapX), Scl.scl(treeHeight - p[1] * stepY - gapY - size), Scl.scl(size), Scl.scl(size));
         }
@@ -259,7 +277,24 @@ public class ResearchUI{
             t.image(r.icon()).size(64f).scaling(Scaling.fit).center().row();
             if(r.description != null) t.add(r.description).wrap().color(Color.lightGray).row();
 
-            t.add("@rlabs.unlocks").color(Pal.accent).row();
+            if(r.repeatable){
+                t.label(() -> Core.bundle.format("rlabs.level", ResearchState.level(r), r.levels > 0 ? "" + r.levels : Core.bundle.get("rlabs.nolimit"))).row();
+                t.add(Core.bundle.format("rlabs.scale", Strings.autoFixed(r.costScale, 2))).color(Color.lightGray).wrap().row();
+            }
+            if(r.boosts.any()){
+                t.add("@rlabs.boosts").color(Pal.accent).row();
+                for(Research.Boost boost : r.boosts){
+                    String amount = boost.type.equals("drillOutput") ? "+" + Strings.autoFixed(boost.amount, 2) : "+" + Math.round(boost.amount * 100) + "%";
+                    String target = boost.blocks.isEmpty() ? "" : " (" + boost.blocks.toSeq().map(b -> b.localizedName).toString(", ") + ")";
+                    if(r.repeatable){
+                        int level = ResearchState.level(r);
+                        String now = boost.type.equals("drillOutput") ? "+" + Strings.autoFixed(boost.amount * level, 2) : "+" + Math.round(boost.amount * level * 100) + "%";
+                        target += " " + Core.bundle.format("rlabs.perlevel", now);
+                    }
+                    t.add(amount + " " + Core.bundle.get("rlabs.boost." + boost.type) + target).wrap().row();
+                }
+            }
+            if(r.unlocks.any()) t.add("@rlabs.unlocks").color(Pal.accent).row();
             for(UnlockableContent c : r.unlocks){
                 t.table(line -> {
                     line.left();
@@ -271,7 +306,7 @@ public class ResearchUI{
             if(r.parents.any() || r.objectives.any()){
                 t.add("@rlabs.requires").color(Pal.accent).row();
                 for(Research p : r.parents){
-                    t.add((done(p) ? "[green]" + Iconc.ok + " " : "[scarlet]" + Iconc.cancel + " ") + "[]" + p.title).wrap().row();
+                    t.add((satisfied(p) ? "[green]" + Iconc.ok + " " : "[scarlet]" + Iconc.cancel + " ") + "[]" + p.title).wrap().row();
                 }
                 if(state.isCampaign() || state.isMenu()){
                     for(Objective o : r.objectives){
@@ -292,14 +327,17 @@ public class ResearchUI{
                     line.left();
                     line.image(s.item.uiIcon).size(32f).padRight(8f);
                     line.label(() -> {
-                        int need = ResearchState.cost(s);
+                        int need = ResearchState.cost(r, s);
                         int paid = !inGame ? 0 : done(r) ? need : ResearchState.progress(r).paid.get(s.item);
                         return s.item.localizedName + "  " + Math.min(paid, need) + " / " + need;
                     }).growX();
                 }).row();
             }
-            t.label(() -> Core.bundle.format("rlabs.time", (int)ResearchState.time(r), r.tier)
-                + (inGame ? "\n" + (int)(ResearchState.fraction(r) * 100) + "%" : "")).row();
+            int count = 0;
+            for(ItemStack s : r.cost) count += ResearchState.cost(r, s);
+            if(count > 0) t.add(Core.bundle.format("rlabs.peritem", Strings.autoFixed(Math.round(ResearchState.time(r) / count * 100f) / 100f, 2))).row();
+            t.add(Core.bundle.format("rlabs.time", Mathf.ceil(ResearchState.time(r)), r.tier)).wrap().row();
+            if(inGame) t.label(() -> done(r) ? "100%" : (int)(ResearchState.fraction(r) * 100) + "% " + LabBlock.timeText(r)).wrap().row();
         }).width(Math.min(460f, Core.graphics.getWidth() / Scl.scl() - 40f)).grow();
 
         info.addCloseButton();
