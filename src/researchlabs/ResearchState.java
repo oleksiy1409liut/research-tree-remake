@@ -60,9 +60,9 @@ public class ResearchState{
         loaded = true;
         if(isHost()){
             if(state.isCampaign()){
-                mode = Mode.campaign;
+                mode = ResearchLabsMod.hasStarterLab() ? Mode.campaign : Mode.off;
             }else{
-                boolean off = state.isEditor() || state.rules.editor || state.rules.infiniteResources || state.rules.pvp
+                boolean off = !ResearchLabsMod.hasStarterLab() || state.isEditor() || state.rules.editor || state.rules.infiniteResources || state.rules.pvp
                     || !Core.settings.getBool("rlabs-custom", true)
                     || "off".equals(state.rules.tags.get("researchLabs"));
                 mode = off ? Mode.off : Mode.custom;

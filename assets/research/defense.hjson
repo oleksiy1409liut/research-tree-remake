@@ -1,8 +1,0 @@
-name: basic-defense
-title: Basic Defense
-description: A first turret and walls to put in front of it.
-icon: turret
-unlocks: ["duo", "copper-wall", "copper-wall-large"]
-parents: ["basic-drilling"]
-cost: ["copper/100", "lead/20"]
-time: 30

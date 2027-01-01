@@ -1,7 +1,0 @@
-name: basic-drilling
-title: Basic Drilling
-description: Automatic mining.
-icon: mechanical-drill
-unlocks: ["mechanical-drill"]
-cost: ["copper/40"]
-time: 20

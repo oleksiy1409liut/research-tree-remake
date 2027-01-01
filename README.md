@@ -1,7 +1,12 @@
 # Research Labs (Mindustry v160)
 
-Version 1.3. Download [`releases/ResearchLabs-1.3.jar`](releases/ResearchLabs-1.3.jar) and put it in your mods folder
+Version 1.4. Download [`releases/ResearchLabs-1.4.jar`](releases/ResearchLabs-1.4.jar) and put it in your mods folder
 (desktop only). To build it yourself: `./build.sh /path/to/Mindustry.jar`.
+
+**The labs and the sample researches are in the
+[example mod](https://github.com/oleksiy1409liut/research-remake-example)** (it also needs MultiCrafter).
+Install it, or any mod that adds a lab with `alwaysUnlocked: true`. Without one, Research Labs stays
+inactive and locks nothing.
 
 Build a **Research Lab** (Beryllium Lab on Erekir),
 tap it, press the tree button, pick a research, press **Research here**.
@@ -75,8 +80,14 @@ repeatable one only need its first level. A lab keeps going to the next level by
 ## MultiCrafter
 Recipes of JojoFR1's MultiCrafter get their own researches. MultiCrafter is optional.
 
+## Changes in 1.4
+- The Research, Beryllium and Advanced Labs and the built-in researches moved to the example mod.
+- Fixed: a JSON lab without `trees` failed to load.
+- Labs already placed in saves are kept once the example mod is installed. Progress on the moved
+  researches starts over, since their IDs changed.
+
 ## Changes since 1.1
 - Research boosts: drill speed, items per drill cycle, factory speed, unit build speed, lab speed.
 - Repeatable researches with an optional level limit and a cost multiplier.
 - All cost items are consumed side by side; the timer counts seconds per item and drops with more labs.
-- Three built-in boost researches.
+- Three boost researches (now in the example mod).

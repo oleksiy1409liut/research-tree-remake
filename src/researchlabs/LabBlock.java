@@ -48,7 +48,7 @@ public class LabBlock extends Block{
     /** Whether the lab may take items from the core. */
     public boolean useCore = true;
     /** If set, only researches of these trees can be done here. */
-    public String[] trees;
+    public String[] trees = {};
 
     public LabBlock(String name){
         super(name);

@@ -77,6 +77,11 @@ public class ResearchUI{
             return;
         }
         boolean disable = !Vanilla.disabled();
+        //restoring always works, but locking the campaign without a lab would be a dead end
+        if(disable && !ResearchLabsMod.hasStarterLab()){
+            Vars_ui().showInfo("@rlabs.nolabs");
+            return;
+        }
         Vars_ui().showConfirm("@confirm", disable ? "@rlabs.vanilla.confirm.disable" : "@rlabs.vanilla.confirm.enable", () -> {
             Vanilla.setDisabled(disable);
             if(dialog.isShown()) rebuild();
@@ -128,7 +133,7 @@ public class ResearchUI{
             top.button(Core.bundle.format("rlabs.errors", Researches.errors.size), Styles.flatt,
                 () -> Vars_ui().showText("@rlabs.errortitle", Researches.errors.toString("\n"))).height(40f).growX().row();
         }
-        String hint = lab != null ? "rlabs.hint.lab" : state.isMenu() ? "rlabs.hint.menu"
+        String hint = !ResearchLabsMod.hasStarterLab() ? "rlabs.nolabs" : lab != null ? "rlabs.hint.lab" : state.isMenu() ? "rlabs.hint.menu"
             : ResearchState.mode() == ResearchState.Mode.off ? "rlabs.hint.off" : "rlabs.hint.view";
         top.add("@" + hint).color(Color.lightGray).wrap().growX().pad(4f);
 
