@@ -1,7 +1,7 @@
 name: "research-labs"
 displayName: "Research Labs"
 author: "Olek with help from a certain thing"
-version: "1.4"
+version: "1.4.1"
 minGameVersion: 160
 java: true
 main: "researchlabs.ResearchLabsMod"

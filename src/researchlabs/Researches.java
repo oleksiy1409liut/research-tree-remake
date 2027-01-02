@@ -11,6 +11,7 @@ import mindustry.*;
 import mindustry.content.*;
 import mindustry.content.TechTree.*;
 import mindustry.ctype.*;
+import mindustry.game.Objectives;
 import mindustry.gen.*;
 import mindustry.mod.Mods.*;
 import mindustry.type.*;
@@ -46,7 +47,29 @@ public class Researches{
         }
         generate();
         link();
+        dropDeadlocks();
         Log.info("[research-labs] @ researches loaded, @ recipes, @ errors.", all.size, recipes.size, errors.size);
+    }
+
+    /**
+     * The tech tree may ask to produce something first that only this research, or one
+     * after it, unlocks. Nobody could ever meet that, so such requirements are dropped.
+     */
+    static void dropDeadlocks(){
+        for(Research r : all){
+            if(r.auto || r.objectives.isEmpty()) continue;
+            ObjectSet<UnlockableContent> behind = new ObjectSet<>();
+            collectUnlocks(r, behind, new ObjectSet<>());
+            r.objectives.removeAll(o ->
+                (o instanceof Objectives.Produce p && behind.contains(p.content))
+                || (o instanceof Objectives.Research q && behind.contains(q.content)));
+        }
+    }
+
+    static void collectUnlocks(Research r, ObjectSet<UnlockableContent> out, ObjectSet<Research> seen){
+        if(!seen.add(r)) return;
+        for(UnlockableContent c : r.unlocks) out.add(c);
+        for(Research child : r.children) collectUnlocks(child, out, seen);
     }
 
     static void error(String message){

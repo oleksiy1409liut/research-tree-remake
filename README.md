@@ -1,6 +1,6 @@
 # Research Labs (Mindustry v160)
 
-Version 1.4. Download [`releases/ResearchLabs-1.4.jar`](releases/ResearchLabs-1.4.jar) and put it in your mods folder
+Version 1.4.1. Download [`releases/ResearchLabs-1.4.1.jar`](releases/ResearchLabs-1.4.1.jar) and put it in your mods folder
 (desktop only). To build it yourself: `./build.sh /path/to/Mindustry.jar`.
 
 **The labs and the sample researches are in the
@@ -79,6 +79,9 @@ repeatable one only need its first level. A lab keeps going to the next level by
 
 ## MultiCrafter
 Recipes of JojoFR1's MultiCrafter get their own researches. MultiCrafter is optional.
+
+## Fixed in 1.4.1
+- Campaign: a research no longer asks you to produce something that only it (or a later research) unlocks.
 
 ## Changes in 1.4
 - The Research, Beryllium and Advanced Labs and the built-in researches moved to the example mod.
